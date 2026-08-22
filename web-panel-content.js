@@ -324,6 +324,7 @@
     const errorMessage = document.getElementById("add-site-error");
     const cancelButton = document.getElementById("add-site-cancel");
     const siteContextMenu = document.getElementById("site-context-menu");
+    const reloadMenuItem = document.getElementById("site-context-reload");
     const floatThisMenuItem = document.getElementById("site-context-float-this");
     const floatAllMenuItem = document.getElementById("site-context-float-all");
     const floatResetMenuItem = document.getElementById("site-context-float-reset");
@@ -554,6 +555,33 @@
       siteContextMenu.openPopupAtScreen(event.screenX, event.screenY, true);
     };
 
+    const reloadContextItem = () => {
+      if (!contextItemKey) return;
+      const separatorIndex = contextItemKey.indexOf(":");
+      const itemType = separatorIndex === -1 ? "" : contextItemKey.slice(0, separatorIndex);
+      const itemId = separatorIndex === -1 ? "" : contextItemKey.slice(separatorIndex + 1);
+      const browser = itemType === "site"
+        ? siteBrowsers.get(itemId)
+        : itemType === "panel"
+          ? panelBrowsers.get(itemId)
+          : null;
+
+      if (browser?.currentURI) {
+        browser.reload();
+        return;
+      }
+
+      // A site or built-in panel that has not been opened yet has no browser
+      // instance to reload; opening it first gives Reload the expected result.
+      if (itemType === "site") {
+        const site = sites.find(candidate => candidate.id === itemId);
+        if (site) loadSite(site);
+      } else if (itemType === "panel") {
+        const panel = PANEL_TABS.find(candidate => candidate.id === itemId);
+        if (panel) loadPanel(panel);
+      }
+    };
+
     const setFormOpen = open => {
       if (open) {
         formOpenedFromRail = !siteOpen;
@@ -691,6 +719,7 @@
     addButton.setAttribute("aria-expanded", "false");
     addButton.setAttribute("aria-controls", "add-site-form");
     addButton.addEventListener("click", () => setFormOpen(addForm.hidden));
+    reloadMenuItem.addEventListener("command", reloadContextItem);
     for (const panel of PANEL_TABS) {
       const button = panelTabButtons.get(panel.id);
       button.addEventListener("click", () => loadPanel(panel));
