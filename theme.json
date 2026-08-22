@@ -1,8 +1,8 @@
 {
   "id": "avo-web-panel-test",
-  "name": "Web Panel Baseline",
-  "description": "Minimal one-site panel with optional floating mode.",
-  "version": "0.1.0",
+  "name": "Avo Web Panel",
+  "description": "Independent panel rail with bookmarks, history, downloads, and persistent sites.",
+  "version": "0.8.0",
   "author": "Avo",
   "fork": ["zen"],
   "scripts": {

@@ -1,0 +1,20 @@
+@namespace url("http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul");
+@namespace html url("http://www.w3.org/1999/xhtml");
+
+:root,
+window,
+#contentAreaDownloadsView,
+#downloadsListBox,
+#downloadsListEmptyDescription,
+#sidebar-panel-header,
+#sidebar-search-container,
+#bookmarks-view,
+#historyTree {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+html|body {
+  background: transparent !important;
+  background-color: transparent !important;
+}

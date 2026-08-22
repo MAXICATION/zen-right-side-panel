@@ -1,22 +1,342 @@
 <?xml version="1.0"?>
-<?csp default-src chrome:; style-src chrome: 'unsafe-inline'; ?>
+<?csp default-src chrome:; img-src chrome: https: data:; style-src chrome: 'unsafe-inline'; ?>
 
 <window id="avo-web-panel-window"
-  xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul">
+  xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+  xmlns:html="http://www.w3.org/1999/xhtml">
   <style xmlns="http://www.w3.org/1999/xhtml">
-    :root, body, #web-panel-browser {
+    :root {
+      color-scheme: light dark;
+      font: menu;
+      --rail-button-width: 48px;
+      --rail-size: 60px;
+      --rail-button-height: var(--tab-min-height, var(--custom-sidebar-tab-height, 36px));
+      --rail-icon-size: var(--custom-sidebar-icon-size, var(--mod-ccs-tab_icon_size, 16px));
+      --rail-surface: transparent;
+      --rail-popup-surface: var(--arrowpanel-background, var(--toolbar-bgcolor, Canvas));
+      --rail-shell-background: var(--zen-main-browser-background, var(--lwt-accent-color, Canvas));
+      --rail-text: var(--toolbox-text-color, var(--sidebar-text-color, CanvasText));
+      --rail-muted-text: var(--toolbox-textcolor-inactive, color-mix(in srgb, var(--rail-text) 68%, transparent));
+      --rail-border: var(--sidebar-border-color, color-mix(in srgb, var(--rail-text) 13%, transparent));
+      --rail-hover: var(--tab-hover-background-color, var(--tab-background-color-hover, color-mix(in srgb, var(--rail-text) 17%, transparent)));
+      --rail-hover-outline: var(--rail-native-hover-outline, var(--tab-hover-outline-color, transparent));
+      --rail-button-outline: var(--rail-native-outline, var(--tab-outline, 1px solid transparent));
+      --rail-button-outline-offset: var(--rail-native-outline-offset, var(--tab-outline-offset, -1px));
+      --rail-active: var(--tab-selected-bgcolor, var(--tab-background-color-selected, color-mix(in srgb, AccentColor 22%, transparent)));
+      --rail-active-text: var(--tab-selected-textcolor, var(--rail-text));
+      --rail-active-shadow: var(--tab-box-shadow-selected, var(--tab-selected-shadow, none));
+      --rail-radius: var(--border-radius-medium, var(--tab-border-radius, var(--toolbarbutton-border-radius, 6px)));
+      --rail-system-icon-color: var(--rail-native-system-icon-color, color-mix(in srgb, var(--rail-text) 70%, transparent));
+    }
+
+    :root, body, #panel-layout, #browser-stack, .site-browser {
       width: 100%;
       height: 100%;
       margin: 0;
       padding: 0;
     }
+
+    :root, window, #panel-layout {
+      background: transparent !important;
+    }
+
+    #panel-layout, #browser-stack { min-width: 0; }
+    #browser-stack {
+      overflow: hidden;
+      border-start-end-radius: var(--rail-radius);
+      border-end-end-radius: var(--rail-radius);
+      background: var(--rail-surface);
+    }
+    :root:not([site-open]) #browser-stack { display: none; }
+    .site-browser[hidden="true"] { visibility: hidden; }
+    .panel-browser { background: transparent !important; }
+
+    #empty-state {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 28px;
+      place-content: center;
+      place-items: center;
+      color: var(--rail-text);
+      text-align: center;
+    }
+
+    #empty-state[hidden="true"] { display: none; }
+    #empty-state-title { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+    #empty-state-copy {
+      max-width: 34ch;
+      margin: 0;
+      color: var(--rail-muted-text);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    #site-rail {
+      box-sizing: border-box;
+      width: var(--rail-size);
+      min-width: var(--rail-size);
+      padding: 6px max(0px, calc((var(--rail-size) - var(--rail-button-width)) / 2));
+      border: 0;
+      color: var(--rail-text);
+      background: transparent;
+    }
+
+    #site-list { min-height: 0; overflow-y: auto; scrollbar-width: none; }
+    #site-list::-webkit-scrollbar { display: none; }
+    .site-item {
+      position: relative;
+      width: var(--rail-button-width);
+      height: var(--rail-button-height);
+      margin-block-end: 2px;
+    }
+
+    .rail-button, .site-button, #add-site-button,
+    #add-site-submit, #add-site-cancel {
+      box-sizing: border-box;
+      border: 0;
+      color: var(--rail-text);
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .rail-button, .site-button, #add-site-button {
+      display: grid;
+      width: var(--rail-button-width);
+      height: var(--rail-button-height);
+      padding: 0;
+      border-radius: var(--rail-radius);
+      outline: var(--rail-button-outline);
+      outline-offset: var(--rail-button-outline-offset);
+      background: transparent;
+      place-items: center;
+      transition: background-color 160ms ease-out, outline-color 160ms ease-out;
+    }
+
+    .rail-button:hover, .site-button:hover, #add-site-button:hover {
+      outline-color: var(--rail-hover-outline);
+      background-color: var(--rail-hover);
+    }
+    .rail-button:focus-visible, .site-button:focus-visible, #add-site-button:focus-visible,
+    #add-site-submit:focus-visible,
+    #add-site-cancel:focus-visible, #site-url-input:focus-visible {
+      outline: var(--focus-outline, 2px solid AccentColor);
+      outline-offset: var(--focus-outline-inset, -2px);
+    }
+
+    .rail-button[aria-current="page"], .site-button[aria-current="page"] {
+      background-color: var(--rail-active);
+      color: var(--rail-active-text);
+      outline-color: transparent !important;
+      box-shadow: var(--rail-active-shadow);
+    }
+
+    .rail-button[aria-current="page"]:focus-visible,
+    .site-button[aria-current="page"]:focus-visible {
+      outline: var(--focus-outline, 2px solid AccentColor) !important;
+      outline-offset: var(--focus-outline-inset, -2px);
+    }
+
+    .site-icon {
+      width: var(--rail-icon-size);
+      height: var(--rail-icon-size);
+      border-radius: 4px;
+      object-fit: contain;
+    }
+    .site-fallback {
+      display: none;
+      width: var(--rail-icon-size);
+      height: var(--rail-icon-size);
+      border-radius: 4px;
+      background: var(--rail-active);
+      color: var(--rail-active-text);
+      font-size: 11px;
+      font-weight: 700;
+      place-items: center;
+    }
+    .site-icon[hidden] + .site-fallback { display: grid; }
+
+    #panel-tabs {
+      display: flex;
+      flex: 0 0 auto;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .rail-button::before {
+      width: var(--rail-icon-size);
+      height: var(--rail-icon-size);
+      background: var(--rail-system-icon-color);
+      content: "";
+      mask-position: center;
+      mask-repeat: no-repeat;
+      mask-size: contain;
+    }
+
+    #bookmarks-tab::before { mask-image: url("chrome://browser/skin/bookmark.svg"); }
+    #history-tab::before { mask-image: url("chrome://browser/skin/history.svg"); }
+    #downloads-tab::before { mask-image: url("chrome://browser/skin/downloads/downloads.svg"); }
+
+    #rail-separator {
+      width: calc(var(--rail-button-width) - 16px);
+      height: 1px;
+      margin: 5px 8px 7px;
+      background: var(--rail-border);
+    }
+
+    #rail-spacer { min-height: 8px; }
+
+    #add-site-button {
+      flex: 0 0 auto;
+      margin-block-start: auto;
+      font-size: 0;
+    }
+
+    #add-site-button::before {
+      width: var(--rail-icon-size);
+      height: var(--rail-icon-size);
+      background: var(--rail-system-icon-color);
+      content: "";
+      mask: url("chrome://global/skin/icons/plus.svg") center / contain no-repeat;
+    }
+
+    #add-site-form {
+      position: fixed;
+      inset-inline-end: calc(var(--rail-size) + 8px);
+      inset-block-end: 8px;
+      z-index: 10;
+      box-sizing: border-box;
+      width: min(280px, calc(100vw - var(--rail-size) - 24px));
+      padding: 12px;
+      border: 1px solid var(--rail-border);
+      border-radius: calc(var(--rail-radius) + 2px);
+      background: var(--rail-popup-surface);
+      color: var(--rail-text);
+      box-shadow: var(--tab-selected-shadow, 0 12px 34px rgb(0 0 0 / 24%));
+    }
+
+    #add-site-form[hidden] { display: none; }
+    #add-site-label { display: block; margin-block-end: 8px; font-size: 13px; font-weight: 600; }
+    #site-url-input {
+      box-sizing: border-box;
+      width: 100%;
+      min-height: 36px;
+      padding: 7px 9px;
+      border: 1px solid var(--rail-border);
+      border-radius: var(--rail-radius);
+      background: var(--toolbar-field-background-color, Field);
+      color: var(--toolbar-field-color, FieldText);
+      font: inherit;
+    }
+    #site-url-input::placeholder { color: var(--rail-muted-text); }
+    #add-site-error {
+      min-height: 18px;
+      margin: 5px 0 0;
+      color: #c42b31;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    #add-site-actions { display: flex; justify-content: flex-end; gap: 6px; }
+    #add-site-submit, #add-site-cancel {
+      min-height: 32px;
+      padding: 6px 10px;
+      border-radius: var(--rail-radius);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    #add-site-cancel { background: var(--rail-hover); }
+    #add-site-submit {
+      background: var(--button-primary-bgcolor, AccentColor);
+      color: var(--button-primary-color, AccentColorText);
+    }
+
+    #site-context-menu,
+    #site-context-menu > menu > menupopup {
+      --panel-background-color: var(--rail-popup-surface) !important;
+      --panel-text-color: var(--rail-text) !important;
+      --panel-border-color: var(--rail-border) !important;
+      --panel-border-radius: calc(var(--rail-radius) + 2px) !important;
+      --panel-padding: 4px 0 !important;
+      --panel-box-shadow: 0 12px 34px rgb(0 0 0 / 28%) !important;
+      color: var(--rail-text) !important;
+      color-scheme: inherit !important;
+      background: var(--rail-popup-surface) !important;
+    }
+
+    #site-context-menu > menu,
+    #site-context-menu > menuitem,
+    #site-context-menu menu > menupopup > menuitem {
+      color: var(--rail-text) !important;
+    }
+
+    #site-context-menu > menu[_moz-menuactive]:not([disabled]),
+    #site-context-menu > menuitem[_moz-menuactive]:not([disabled]),
+    #site-context-menu menu > menupopup > menuitem[_moz-menuactive]:not([disabled]) {
+      color: var(--rail-text) !important;
+      background-color: var(--rail-hover) !important;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .rail-button, .site-button, #add-site-button { transition: none; }
+    }
   </style>
 
-  <browser id="web-panel-browser"
-    type="content"
-    flex="1"
-    remote="true"
-    maychangeremoteness="true"/>
+  <hbox id="panel-layout" flex="1">
+    <stack id="browser-stack" flex="1">
+      <html:main id="empty-state" hidden="true">
+        <html:p id="empty-state-title">Здесь появится сайт</html:p>
+        <html:p id="empty-state-copy">Нажмите «+» справа и вставьте адрес — иконка добавится на панель автоматически.</html:p>
+      </html:main>
+    </stack>
+
+    <vbox id="site-rail">
+      <html:nav id="panel-tabs" aria-label="Разделы панели">
+        <html:button class="rail-button" id="bookmarks-tab" type="button"
+          title="Закладки" aria-label="Открыть закладки"/>
+        <html:button class="rail-button" id="history-tab" type="button"
+          title="История" aria-label="Открыть историю"/>
+        <html:button class="rail-button" id="downloads-tab" type="button"
+          title="Загрузки" aria-label="Открыть загрузки"/>
+      </html:nav>
+      <html:div id="rail-separator" role="separator"/>
+      <vbox id="site-list" flex="1" role="list" aria-label="Сайты"/>
+      <spacer id="rail-spacer"/>
+      <html:button id="add-site-button" type="button" title="Добавить сайт" aria-label="Добавить сайт"/>
+    </vbox>
+
+    <html:form id="add-site-form" hidden="true" novalidate="novalidate">
+      <html:label id="add-site-label" for="site-url-input">Добавить сайт</html:label>
+      <html:input id="site-url-input" type="text" inputmode="url" autocomplete="url" placeholder="example.com"/>
+      <html:p id="add-site-error" role="alert" aria-live="polite"/>
+      <html:div id="add-site-actions">
+        <html:button id="add-site-cancel" type="button">Отмена</html:button>
+        <html:button id="add-site-submit" type="submit">Добавить</html:button>
+      </html:div>
+    </html:form>
+  </hbox>
+
+  <popupset id="site-context-popupset">
+    <menupopup id="site-context-menu">
+      <menu id="site-context-float" label="Floating">
+        <menupopup>
+          <menuitem id="site-context-float-this" type="checkbox" label="Only this panel"/>
+          <menuitem id="site-context-float-all" type="checkbox" label="All panels"/>
+          <menuseparator/>
+          <menuitem id="site-context-float-reset" label="Reset"/>
+        </menupopup>
+      </menu>
+      <menu id="site-context-mode" label="Site version">
+        <menupopup>
+          <menuitem id="site-context-mode-desktop" type="radio" name="site-context-mode"
+            label="Desktop"/>
+          <menuitem id="site-context-mode-mobile" type="radio" name="site-context-mode"
+            label="Mobile"/>
+        </menupopup>
+      </menu>
+      <menuitem id="site-context-separate-width" type="checkbox" label="Separate width"/>
+      <menuseparator id="site-context-remove-separator"/>
+      <menuitem id="site-context-remove" label="Remove site"/>
+    </menupopup>
+  </popupset>
 
   <script src="chrome://sine/content/avo-web-panel-test/web-panel-content.js"/>
 </window>
