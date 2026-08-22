@@ -324,7 +324,9 @@
     const errorMessage = document.getElementById("add-site-error");
     const cancelButton = document.getElementById("add-site-cancel");
     const siteContextMenu = document.getElementById("site-context-menu");
+    const homeMenuItem = document.getElementById("site-context-home");
     const reloadMenuItem = document.getElementById("site-context-reload");
+    const navigationSeparator = document.getElementById("site-context-navigation-separator");
     const floatThisMenuItem = document.getElementById("site-context-float-this");
     const floatAllMenuItem = document.getElementById("site-context-float-all");
     const floatResetMenuItem = document.getElementById("site-context-float-reset");
@@ -376,6 +378,14 @@
       if (!browser?.browsingContext) return;
       browser.browsingContext.customUserAgent = mobile ? MOBILE_USER_AGENT : "";
       if (reload && browser.currentURI) browser.reload();
+    };
+
+    const navigateSiteBrowser = (browser, url) => {
+      if (!browser?.browsingContext) return;
+      const uri = Services.io.newURI(url);
+      const triggeringPrincipal = Services.scriptSecurityManager.createContentPrincipal(uri, {});
+      browser.setAttribute("remoteType", ChromeUtils.predictRemoteTypeForURI(url, { window }));
+      browser.fixupAndLoadURIString(url, { triggeringPrincipal });
     };
 
     const getPanelWidthForSeparateMode = () => {
@@ -548,11 +558,26 @@
       event.stopPropagation();
       contextItemKey = itemKey;
       contextSiteId = site?.id || "";
+      homeMenuItem.hidden = !site;
+      navigationSeparator.hidden = !site;
       removeSeparator.hidden = !site;
       removeMenuItem.hidden = !site;
       if (site) removeMenuItem.setAttribute("label", `Remove ${site.title}`);
       syncFloatMenuItems();
       siteContextMenu.openPopupAtScreen(event.screenX, event.screenY, true);
+    };
+
+    const goHomeContextItem = () => {
+      if (!contextSiteId) return;
+      const site = sites.find(candidate => candidate.id === contextSiteId);
+      if (!site) return;
+      const browser = siteBrowsers.get(site.id);
+      if (!browser) {
+        loadSite(site);
+        return;
+      }
+      applySiteMode(browser, mobileItems.has(`site:${site.id}`));
+      navigateSiteBrowser(browser, site.url);
     };
 
     const reloadContextItem = () => {
@@ -648,10 +673,7 @@
       siteBrowser.hidden = false;
       applySiteMode(siteBrowser, mobileItems.has(`site:${site.id}`));
       if (created) {
-        const uri = Services.io.newURI(site.url);
-        const triggeringPrincipal = Services.scriptSecurityManager.createContentPrincipal(uri, {});
-        siteBrowser.setAttribute("remoteType", ChromeUtils.predictRemoteTypeForURI(site.url, { window }));
-        siteBrowser.fixupAndLoadURIString(site.url, { triggeringPrincipal });
+        navigateSiteBrowser(siteBrowser, site.url);
       }
       renderActiveState();
     };
@@ -719,6 +741,7 @@
     addButton.setAttribute("aria-expanded", "false");
     addButton.setAttribute("aria-controls", "add-site-form");
     addButton.addEventListener("click", () => setFormOpen(addForm.hidden));
+    homeMenuItem.addEventListener("command", goHomeContextItem);
     reloadMenuItem.addEventListener("command", reloadContextItem);
     for (const panel of PANEL_TABS) {
       const button = panelTabButtons.get(panel.id);
