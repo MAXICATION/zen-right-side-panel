@@ -1,8 +1,8 @@
 {
   "id": "avo-web-panel-test",
-  "name": "Web Panels",
-  "description": "Add and switch between websites in the Firefox sidebar.",
-  "version": "0.2.0",
+  "name": "Web Panel Baseline",
+  "description": "Minimal one-site panel with optional floating mode.",
+  "version": "0.1.0",
   "author": "Avo",
   "fork": ["zen"],
   "scripts": {

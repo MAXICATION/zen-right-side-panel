@@ -1,7 +1,7 @@
-# Web Panels
+# Web Panel Baseline
 
-Sine JavaScript mod for Zen Browser. It adds a native Firefox sidebar with a
-compact website rail. Websites can be added from the `+` button, switched by
-clicking their favicon, and removed from the icon context menu.
+Minimal Zen/Sine sidebar panel:
 
-Restart Zen after installing or changing the mod.
+- one site: `https://example.com/`
+- Float toggle
+- no themes, site management, or extra UI
