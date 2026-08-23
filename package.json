@@ -1,0 +1,10 @@
+{
+  "name": "zen-right-side-panel",
+  "version": "0.8.2",
+  "private": true,
+  "description": "Development checks for the Zen Right Side Panel Sine mod.",
+  "scripts": {
+    "test": "node --check storage.js && node --check theme-sync.js && node --check web-panel-content.js && node --check web-panel.uc.js && node -e \"JSON.parse(require('node:fs').readFileSync('theme.json', 'utf8'))\""
+  },
+  "license": "MIT"
+}

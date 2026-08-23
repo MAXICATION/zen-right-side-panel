@@ -1,10 +1,17 @@
 {
-  "id": "avo-web-panel-test",
-  "name": "Avo Web Panel",
-  "description": "Independent panel rail with bookmarks, history, downloads, and persistent sites.",
-  "version": "0.8.0",
+  "id": "zen-right-side-panel",
+  "name": "Zen Right Side Panel",
+  "description": "Add websites and web apps to a persistent right-side panel in Zen Browser.",
+  "version": "0.8.2",
   "author": "Avo",
+  "homepage": "https://github.com/MAXICATION/zen-right-side-panel",
+  "readme": "README.md",
+  "tags": ["side panel", "sidebar", "web panel", "web apps", "bookmarks", "history", "downloads"],
+  "createdAt": "2026-08-23",
+  "updatedAt": "2026-08-23",
+  "ai": "partial",
   "fork": ["zen"],
+  "supportsUnload": true,
   "scripts": {
     "web-panel.uc.js": {
       "include": ["chrome://browser/content/browser.xhtml"]

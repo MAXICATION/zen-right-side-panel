@@ -1,26 +1,20 @@
 (() => {
-  const SITES_PREF = "mod.avo-web-panel-test.sites";
-  const ACTIVE_SITE_PREF = "mod.avo-web-panel-test.active-site";
-  const ACTIVE_PANEL_PREF = "mod.avo-web-panel-test.active-panel";
-  const FLOAT_PREF = "mod.avo-web-panel-test.float";
-  const FLOATING_ITEMS_PREF = "mod.avo-web-panel-test.floating-items";
-  const MOBILE_ITEMS_PREF = "mod.avo-web-panel-test.mobile-items";
-  const SEPARATE_WIDTHS_PREF = "mod.avo-web-panel-test.separate-widths";
-  const EXPANDED_WIDTH_PREF = "mod.avo-web-panel-test.expanded-width";
-  const PANEL_STATE_EVENT = "AvoWebPanelStateChange";
-  const FLOAT_STATE_EVENT = "AvoWebPanelFloatChange";
-  const CONTENT_COLOR_SCHEME_PREF = "layout.css.prefers-color-scheme.content-override";
-  const CONTENT_THEME_PREF = "browser.theme.content-theme";
+  const storage = window.ZenRightSidePanelStorage;
+  const theme = window.ZenRightSidePanelTheme;
+  if (!storage || !theme) {
+    console.error("[Zen Right Side Panel] Required modules failed to load");
+    return;
+  }
+
+  const PANEL_STATE_EVENT = "ZenRightSidePanelStateChange";
+  const FLOAT_STATE_EVENT = "ZenRightSidePanelFloatChange";
   const MOBILE_USER_AGENT = (() => {
     const version = Services.appinfo.platformVersion || "120.0";
     return `Mozilla/5.0 (Android 10; Mobile; rv:${version}) Gecko/${version} Firefox/${version}`;
   })();
-  const PANEL_TRANSPARENT_STYLESHEET_ID = "avo-web-panel-transparent-stylesheet";
+  const PANEL_TRANSPARENT_STYLESHEET_ID = "zen-right-side-panel-transparent-stylesheet";
   const PANEL_TRANSPARENT_STYLESHEET_URL =
-    "chrome://sine/content/avo-web-panel-test/panel-transparent.css";
-  const DEFAULT_SITES = [
-    { id: "example", url: "https://example.com/", title: "Example" },
-  ];
+    "chrome://sine/content/zen-right-side-panel/panel-transparent.css";
   const PANEL_TABS = [
     {
       id: "bookmarks",
@@ -38,265 +32,15 @@
       url: "chrome://browser/content/downloads/contentAreaDownloadsView.xhtml",
     },
   ];
-  const THEME_TOKENS = [
-    "--toolbar-bgcolor",
-    "--arrowpanel-background",
-    "--arrowpanel-color",
-    "--panel-background-color",
-    "--panel-text-color",
-    "--panel-border-color",
-    "--panel-separator-color",
-    "--panel-item-hover-bgcolor",
-    "--zen-main-browser-background",
-    "--zen-main-browser-background-toolbar",
-    "--zen-themed-toolbar-bg-transparent",
-    "--zen-branding-bg",
-    "--zen-background-opacity",
-    "--lwt-accent-color",
-    "--lwt-accent-color-inactive",
-    "--toolbox-background-color",
-    "--toolbox-text-color",
-    "--sidebar-background-color",
-    "--sidebar-text-color",
-    "--sidebar-border-color",
-    "--toolbar-field-background-color",
-    "--toolbar-field-color",
-    "--toolbox-textcolor",
-    "--toolbox-textcolor-inactive",
-    "--toolbarbutton-icon-fill",
-    "--tab-hover-background-color",
-    "--tab-background-color-hover",
-    "--tab-background-color-selected",
-    "--tab-border-radius",
-    "--tab-outline",
-    "--tab-outline-offset",
-    "--tab-hover-outline-color",
-    "--tab-selected-outline-color",
-    "--tab-box-shadow-selected",
-    "--tab-selected-bgcolor",
-    "--tab-selected-textcolor",
-    "--tab-selected-shadow",
-    "--border-radius-medium",
-    "--toolbarbutton-border-radius",
-    "--focus-outline",
-    "--focus-outline-inset",
-    "--button-primary-bgcolor",
-    "--button-primary-color",
-    "--mod-ccs-sidebar_total_width",
-    "--mod-ccs-tab_width",
-    "--mod-ccs-tab_height",
-    "--mod-ccs-tab_icon_size",
-    "--actual-zen-sidebar-width",
-    "--zen-toolbox-max-width",
-    "--zen-toolbox-padding",
-    "--tab-min-width",
-    "--tab-min-height",
-    "--custom-sidebar-total-width",
-    "--custom-sidebar-tab-width",
-    "--custom-sidebar-tab-height",
-    "--custom-sidebar-icon-size",
-  ];
-
-  const connectZenTheme = onColorSchemeChange => {
-    const chromeWindow = window.browsingContext?.topChromeWindow
-      || window.docShell?.chromeEventHandler?.ownerGlobal;
-    if (!chromeWindow?.document) return;
-
-    const newTabButton = chromeWindow.document.getElementById("vertical-tabs-newtab-button")
-      || chromeWindow.document.getElementById("tabs-newtab-button")
-      || chromeWindow.document.getElementById("new-tab-button");
-    const nativeSystemButton = chromeWindow.document.getElementById("zen-create-new-button")
-      || chromeWindow.document.querySelector(
-        "#zen-sidebar-foot-buttons > toolbarbutton.toolbarbutton-1:not(#zen-expand-sidebar-button)"
-      )
-      || chromeWindow.document.querySelector("#zen-sidebar-foot-buttons .toolbarbutton-1");
-    const referenceTabBackground = chromeWindow.gBrowser?.selectedTab
-      ?.querySelector(".tab-background")
-      || chromeWindow.document.querySelector(".tabbrowser-tab .tab-background");
-    const sourceElements = [
-      referenceTabBackground,
-      newTabButton,
-      nativeSystemButton,
-      chromeWindow.document.getElementById("zen-browser-background"),
-      chromeWindow.document.getElementById("zen-toolbar-background"),
-      chromeWindow.document.documentElement,
-      chromeWindow.document.getElementById("navigator-toolbox"),
-      chromeWindow.document.getElementById("browser"),
-    ].filter(Boolean);
-
-    const getNativeIconColor = button => {
-      if (!button) return "";
-      const icon = button.querySelector(".toolbarbutton-icon, image");
-      const iconStyle = icon ? chromeWindow.getComputedStyle(icon) : null;
-      return iconStyle?.fill && iconStyle.fill !== "none"
-        ? iconStyle.fill
-        : chromeWindow.getComputedStyle(button).getPropertyValue("--toolbarbutton-icon-fill").trim()
-          || chromeWindow.getComputedStyle(button).color;
-    };
-
-    const syncTheme = () => {
-      const target = document.documentElement.style;
-      for (const token of THEME_TOKENS) {
-        const value = sourceElements
-          .map(element => chromeWindow.getComputedStyle(element).getPropertyValue(token).trim())
-          .find(Boolean);
-        value ? target.setProperty(token, value) : target.removeProperty(token);
-      }
-
-      const toolbox = chromeWindow.document.getElementById("navigator-toolbox");
-      const nativeRailWidth = Math.round(toolbox?.getBoundingClientRect().width || 0);
-      if (nativeRailWidth >= 40 && nativeRailWidth <= 160) {
-        target.setProperty("--rail-native-total-width", `${nativeRailWidth}px`);
-      } else {
-        target.removeProperty("--rail-native-total-width");
-      }
-
-      const contentOverride = Services.prefs.getIntPref(CONTENT_COLOR_SCHEME_PREF, 2);
-      const contentTheme = Services.prefs.getIntPref(CONTENT_THEME_PREF, 2);
-      const chromeOverride = chromeWindow.browsingContext?.prefersColorSchemeOverride;
-      const preferredColorScheme = contentOverride === 0 || (contentOverride === 2 && contentTheme === 0)
-        ? "dark"
-        : contentOverride === 1 || (contentOverride === 2 && contentTheme === 1)
-          ? "light"
-          : ["light", "dark"].includes(chromeOverride)
-            ? chromeOverride
-            : chromeWindow.matchMedia("(prefers-color-scheme: dark)").matches
-              ? "dark"
-              : "light";
-      target.colorScheme = preferredColorScheme;
-      onColorSchemeChange(preferredColorScheme);
-
-      if (referenceTabBackground) {
-        const tabStyle = chromeWindow.getComputedStyle(referenceTabBackground);
-        const nativeTabValues = {
-          "--rail-native-hover-outline": tabStyle.getPropertyValue("--tab-hover-outline-color").trim(),
-          "--rail-native-outline": tabStyle.getPropertyValue("--tab-outline").trim(),
-          "--rail-native-outline-offset": tabStyle.getPropertyValue("--tab-outline-offset").trim(),
-        };
-        target.removeProperty("--rail-native-hover");
-        target.removeProperty("--rail-native-radius");
-        for (const [token, value] of Object.entries(nativeTabValues)) {
-          value ? target.setProperty(token, value) : target.removeProperty(token);
-        }
-      }
-
-      if (newTabButton) {
-        const newTabStyle = chromeWindow.getComputedStyle(newTabButton);
-        const nativeValues = {
-          "--rail-native-icon-color": getNativeIconColor(newTabButton)
-            || newTabStyle.fill
-            || newTabStyle.color,
-        };
-        for (const [token, value] of Object.entries(nativeValues)) {
-          value ? target.setProperty(token, value) : target.removeProperty(token);
-        }
-      }
-
-      if (nativeSystemButton) {
-        const systemIconColor = getNativeIconColor(nativeSystemButton);
-        systemIconColor
-          ? target.setProperty("--rail-native-system-icon-color", systemIconColor)
-          : target.removeProperty("--rail-native-system-icon-color");
-      }
-    };
-
-    syncTheme();
-    const observer = new MutationObserver(syncTheme);
-    for (const element of sourceElements) {
-      observer.observe(element, {
-        attributes: true,
-        attributeFilter: ["style", "class", "lwtheme", "lwthemetextcolor"],
-      });
-    }
-    const onWorkspaceThemeChange = () => syncTheme();
-    Services.obs.addObserver(onWorkspaceThemeChange, "zen-space-gradient-update");
-    Services.prefs.addObserver(CONTENT_COLOR_SCHEME_PREF, syncTheme);
-    Services.prefs.addObserver(CONTENT_THEME_PREF, syncTheme);
-    chromeWindow.addEventListener("lightweight-theme-styling-update", syncTheme);
-    chromeWindow.addEventListener("activate", syncTheme);
-
-    window.addEventListener("unload", () => {
-      observer.disconnect();
-      Services.obs.removeObserver(onWorkspaceThemeChange, "zen-space-gradient-update");
-      Services.prefs.removeObserver(CONTENT_COLOR_SCHEME_PREF, syncTheme);
-      Services.prefs.removeObserver(CONTENT_THEME_PREF, syncTheme);
-      chromeWindow.removeEventListener("lightweight-theme-styling-update", syncTheme);
-      chromeWindow.removeEventListener("activate", syncTheme);
-    }, { once: true });
-  };
-
-  const parseSites = () => {
-    try {
-      const value = Services.prefs.getStringPref(SITES_PREF, "");
-      if (!value) return DEFAULT_SITES;
-      const sites = JSON.parse(value);
-      return Array.isArray(sites)
-        ? sites.filter(site => site?.id && site?.url && site?.title)
-        : DEFAULT_SITES;
-    } catch (error) {
-      console.error("[Avo Web Panel] Failed to read sites", error);
-      return DEFAULT_SITES;
-    }
-  };
-
-  const saveSites = sites => Services.prefs.setStringPref(SITES_PREF, JSON.stringify(sites));
-
-  const parseFloatingItems = () => {
-    try {
-      const items = JSON.parse(Services.prefs.getStringPref(FLOATING_ITEMS_PREF, "[]"));
-      return new Set(Array.isArray(items) ? items.filter(item => typeof item === "string") : []);
-    } catch (error) {
-      console.error("[Avo Web Panel] Failed to read floating panels", error);
-      return new Set();
-    }
-  };
-
-  const saveFloatingItems = items => Services.prefs.setStringPref(
-    FLOATING_ITEMS_PREF,
-    JSON.stringify([...items])
-  );
-
-  const parseMobileItems = () => {
-    try {
-      const items = JSON.parse(Services.prefs.getStringPref(MOBILE_ITEMS_PREF, "[]"));
-      return new Set(Array.isArray(items) ? items.filter(item => typeof item === "string") : []);
-    } catch (error) {
-      console.error("[Avo Web Panel] Failed to read site modes", error);
-      return new Set();
-    }
-  };
-
-  const saveMobileItems = items => Services.prefs.setStringPref(
-    MOBILE_ITEMS_PREF,
-    JSON.stringify([...items])
-  );
-
-  const parseSeparateWidths = () => {
-    try {
-      const widths = JSON.parse(Services.prefs.getStringPref(SEPARATE_WIDTHS_PREF, "{}"));
-      if (!widths || typeof widths !== "object" || Array.isArray(widths)) return {};
-      return Object.fromEntries(Object.entries(widths).filter(([, width]) => (
-        Number.isFinite(width) && width >= 320
-      )));
-    } catch (error) {
-      console.error("[Avo Web Panel] Failed to read separate widths", error);
-      return {};
-    }
-  };
-
-  const saveSeparateWidths = widths => Services.prefs.setStringPref(
-    SEPARATE_WIDTHS_PREF,
-    JSON.stringify(widths)
-  );
 
   const normalizeURL = value => {
     const rawValue = value.trim();
-    if (!rawValue) throw new Error("Введите адрес сайта");
+    if (!rawValue) throw new Error("Enter a website address");
     const withProtocol = /^[a-z][a-z\d+.-]*:/i.test(rawValue) ? rawValue : `https://${rawValue}`;
     let url;
-    try { url = new URL(withProtocol); } catch { throw new Error("Проверьте адрес сайта"); }
+    try { url = new URL(withProtocol); } catch { throw new Error("Check the website address"); }
     if (!["http:", "https:"].includes(url.protocol) || !url.hostname) {
-      throw new Error("Поддерживаются только http- и https-сайты");
+      throw new Error("Only http and https websites are supported");
     }
     return url;
   };
@@ -313,16 +57,24 @@
     const browserStack = document.getElementById("browser-stack");
     const emptyState = document.getElementById("empty-state");
     const siteRail = document.getElementById("site-rail");
-    const siteList = document.getElementById("site-list");
+    const newTabButton = document.getElementById("panel-new-tab-button");
+    const itemList = document.getElementById("item-list");
+    const dragIndicator = document.getElementById("panel-drag-indicator");
+    const transparentDragImage = document.createElementNS(
+      "http://www.w3.org/1999/xhtml",
+      "canvas"
+    );
+    transparentDragImage.width = 1;
+    transparentDragImage.height = 1;
     const panelTabButtons = new Map(PANEL_TABS.map(panel => [
       panel.id,
       document.getElementById(panel.buttonId),
     ]));
-    const addButton = document.getElementById("add-site-button");
-    const addForm = document.getElementById("add-site-form");
-    const urlInput = document.getElementById("site-url-input");
-    const errorMessage = document.getElementById("add-site-error");
-    const cancelButton = document.getElementById("add-site-cancel");
+    const panelItemElements = new Map(PANEL_TABS.map(panel => [
+      `panel:${panel.id}`,
+      document.querySelector(`[data-item-key="panel:${panel.id}"]`),
+    ]));
+    const addSiteCommand = document.getElementById("cmd_addPanelSite");
     const siteContextMenu = document.getElementById("site-context-menu");
     const homeMenuItem = document.getElementById("site-context-home");
     const reloadMenuItem = document.getElementById("site-context-reload");
@@ -334,20 +86,39 @@
     const desktopModeMenuItem = document.getElementById("site-context-mode-desktop");
     const mobileModeMenuItem = document.getElementById("site-context-mode-mobile");
     const separateWidthMenuItem = document.getElementById("site-context-separate-width");
+    const panelSeparator = document.getElementById("site-context-panel-separator");
+    const hidePanelMenuItem = document.getElementById("site-context-hide-panel");
     const removeSeparator = document.getElementById("site-context-remove-separator");
     const removeMenuItem = document.getElementById("site-context-remove");
-    let sites = parseSites();
-    let activeSiteId = Services.prefs.getStringPref(ACTIVE_SITE_PREF, "");
-    let activePanelId = Services.prefs.getStringPref(ACTIVE_PANEL_PREF, "");
+    const panelManagementMenu = document.getElementById("panel-management-menu");
+    const addPanelSiteMenuItem = document.getElementById("panel-management-add-site");
+    const panelVisibilityMenuItems = new Map(PANEL_TABS.map(panel => [
+      panel.id,
+      document.getElementById(`panel-visibility-${panel.id}`),
+    ]));
+    let sites = storage.getSites();
+    let itemOrder = storage.getItemOrder();
+    let activeSiteId = storage.getActiveSiteId();
+    let activePanelId = storage.getActivePanelId();
+    let visiblePanels = storage.getVisiblePanels();
     const siteBrowsers = new Map();
     const panelBrowsers = new Map();
     let siteOpen = false;
-    let formOpenedFromRail = false;
     let contextItemKey = "";
     let contextSiteId = "";
-    let floatingItems = parseFloatingItems();
-    let mobileItems = parseMobileItems();
+    let draggedItem = null;
+    let dropTarget = null;
+    let dropBefore = false;
+    let lastDropIndicatorKey = "";
+    let firstHapticFeedbackPlayed = false;
+    let floatingItems = storage.getFloatingItems();
+    let mobileItems = storage.getMobileItems();
     let preferredColorScheme = "light";
+
+    if (activePanelId && !visiblePanels.has(activePanelId)) {
+      activePanelId = "";
+      storage.clearActiveItem();
+    }
 
     const applyColorScheme = browser => {
       browser.style.colorScheme = preferredColorScheme;
@@ -356,7 +127,7 @@
       }
     };
 
-    connectZenTheme(colorScheme => {
+    theme.connect(colorScheme => {
       preferredColorScheme = colorScheme;
       for (const siteBrowser of siteBrowsers.values()) applyColorScheme(siteBrowser);
       for (const panelBrowser of panelBrowsers.values()) applyColorScheme(panelBrowser);
@@ -365,13 +136,129 @@
     const getChromeWindow = () => window.browsingContext?.topChromeWindow
       || window.docShell?.chromeEventHandler?.ownerGlobal;
 
+    const openPanelSitePicker = () => {
+      const chromeWindow = getChromeWindow();
+      if (typeof chromeWindow?.ZenRightSidePanelOpenNativeNewTab === "function") {
+        chromeWindow.ZenRightSidePanelOpenNativeNewTab();
+        return;
+      }
+      console.debug("[Zen Right Side Panel] Native new-tab bridge is unavailable");
+    };
+
     const getActiveItemKey = () => activeSiteId
       ? `site:${activeSiteId}`
       : activePanelId
         ? `panel:${activePanelId}`
         : "";
 
-    const isItemFloating = itemKey => Services.prefs.getBoolPref(FLOAT_PREF, false)
+    const getAvailableItemKeys = () => [
+      ...PANEL_TABS
+        .filter(panel => visiblePanels.has(panel.id))
+        .map(panel => `panel:${panel.id}`),
+      ...sites.map(site => `site:${site.id}`),
+    ];
+
+    const getOrderedItemKeys = () => {
+      const availableKeys = getAvailableItemKeys();
+      const available = new Set(availableKeys);
+      const seen = new Set();
+      const nextOrder = itemOrder.filter(key => (
+        available.has(key) && !seen.has(key) && seen.add(key)
+      ));
+
+      for (const key of availableKeys) {
+        if (!seen.has(key)) {
+          seen.add(key);
+          nextOrder.push(key);
+        }
+      }
+
+      if (JSON.stringify(nextOrder) !== JSON.stringify(itemOrder)) {
+        itemOrder = nextOrder;
+        storage.saveItemOrder(itemOrder);
+      }
+      return nextOrder;
+    };
+
+    const saveRenderedItemOrder = () => {
+      const nextOrder = [...itemList.children]
+        .map(item => item.dataset.itemKey)
+        .filter(Boolean);
+      if (!nextOrder.length) return;
+      itemOrder = nextOrder;
+      storage.saveItemOrder(itemOrder);
+    };
+
+    const clearDropIndicator = () => {
+      dragIndicator.hidden = true;
+      dragIndicator.removeAttribute("orientation");
+      dropTarget = null;
+      dropBefore = false;
+      lastDropIndicatorKey = "";
+    };
+
+    const playHapticFeedback = () => {
+      try {
+        Services.zen?.playHapticFeedback?.();
+      } catch (error) {
+        console.debug("[Zen Right Side Panel] Haptic feedback unavailable", error);
+      }
+    };
+
+    const updateDropIndicator = (target, insertBefore) => {
+      const railRect = siteRail.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      const separation = 4;
+      const top = Math.round(
+        (insertBefore ? targetRect.top : targetRect.bottom) - railRect.top
+      );
+      const indicatorKey = `${target.dataset.itemKey}:${insertBefore ? "before" : "after"}`;
+      const positionChanged = dragIndicator.style.top !== `${top}px`;
+      const targetChanged = lastDropIndicatorKey && lastDropIndicatorKey !== indicatorKey;
+      const shouldPlayHaptic = targetChanged || positionChanged;
+
+      dragIndicator.setAttribute("orientation", "horizontal");
+      dragIndicator.style.setProperty(
+        "--indicator-left",
+        `${Math.round(targetRect.left - railRect.left + separation / 2)}px`
+      );
+      dragIndicator.style.setProperty(
+        "--indicator-width",
+        `${Math.round(targetRect.width - separation)}px`
+      );
+      dragIndicator.style.top = `${top}px`;
+      dragIndicator.hidden = false;
+      lastDropIndicatorKey = indicatorKey;
+
+      if (!shouldPlayHaptic) return;
+      if (!firstHapticFeedbackPlayed) {
+        firstHapticFeedbackPlayed = true;
+        return;
+      }
+      playHapticFeedback();
+    };
+
+    const addDragHandlers = item => {
+      item.addEventListener("dragstart", event => {
+        draggedItem = item;
+        lastDropIndicatorKey = "";
+        firstHapticFeedbackPlayed = false;
+        clearDropIndicator();
+        event.dataTransfer?.setData("text/plain", item.dataset.itemKey);
+        if (event.dataTransfer) {
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setDragImage(transparentDragImage, 0, 0);
+        }
+      });
+      item.addEventListener("dragend", () => {
+        clearDropIndicator();
+        if (draggedItem === item) draggedItem = null;
+        firstHapticFeedbackPlayed = false;
+        saveRenderedItemOrder();
+      });
+    };
+
+    const isItemFloating = itemKey => storage.getAllFloating()
       || floatingItems.has(itemKey);
 
     const applySiteMode = (browser, mobile, reload = false) => {
@@ -389,17 +276,17 @@
     };
 
     const getPanelWidthForSeparateMode = () => {
-      const panelBox = getChromeWindow()?.document.getElementById("avo-web-panel-box");
+      const panelBox = getChromeWindow()?.document.getElementById("zen-right-side-panel-box");
       const currentWidth = Math.round(panelBox?.getBoundingClientRect().width || 0);
       return currentWidth >= 320
         ? currentWidth
-        : Services.prefs.getIntPref(EXPANDED_WIDTH_PREF, 360);
+        : storage.getExpandedWidth(360);
     };
 
     const syncPanelWidthState = () => {
       const chromeWindow = getChromeWindow();
       const itemKey = siteOpen ? getActiveItemKey() : "";
-      const widths = parseSeparateWidths();
+      const widths = storage.getSeparateWidths();
       const width = itemKey ? widths[itemKey] : undefined;
       chromeWindow?.dispatchEvent(new chromeWindow.CustomEvent(PANEL_STATE_EVENT, {
         detail: {
@@ -485,7 +372,7 @@
           }
           linkSet.appendChild(stylesheet);
         } catch (error) {
-          console.debug("[Avo Web Panel] Panel transparency unavailable", error);
+          console.debug("[Zen Right Side Panel] Panel transparency unavailable", error);
         }
       };
       panelBrowser.addEventListener("load", makePanelTransparent, true);
@@ -502,7 +389,7 @@
         if (siteOpen && id === activePanelId) button.setAttribute("aria-current", "page");
         else button.removeAttribute("aria-current");
       }
-      renderSites();
+      renderItems();
     };
 
     const setSiteOpen = open => {
@@ -518,16 +405,45 @@
       if (!open) {
         const railWidth = Math.round(siteRail.getBoundingClientRect().width);
         if (railWidth) {
-          getChromeWindow()?.document.getElementById("avo-web-panel-box")?.style.setProperty(
-            "--avo-web-panel-rail-width",
+          getChromeWindow()?.document.getElementById("zen-right-side-panel-box")?.style.setProperty(
+            "--zen-right-side-panel-rail-width",
             `${railWidth}px`
           );
         }
       }
     };
 
+    const syncPanelManagementMenuItems = () => {
+      for (const panel of PANEL_TABS) {
+        panelVisibilityMenuItems.get(panel.id)?.toggleAttribute(
+          "checked",
+          visiblePanels.has(panel.id)
+        );
+      }
+    };
+
+    const setPanelVisibility = (panelId, visible) => {
+      const panel = PANEL_TABS.find(candidate => candidate.id === panelId);
+      if (!panel) return;
+
+      if (visible) visiblePanels.add(panel.id);
+      else visiblePanels.delete(panel.id);
+      storage.saveVisiblePanels(visiblePanels);
+
+      if (!visible && activePanelId === panel.id) showEmptyState();
+      renderItems();
+      syncPanelManagementMenuItems();
+    };
+
+    const openPanelManagementMenu = event => {
+      event.preventDefault();
+      event.stopPropagation();
+      syncPanelManagementMenuItems();
+      panelManagementMenu.openPopupAtScreen(event.screenX, event.screenY, true);
+    };
+
     const syncFloatMenuItems = () => {
-      const allFloating = Services.prefs.getBoolPref(FLOAT_PREF, false);
+      const allFloating = storage.getAllFloating();
       floatAllMenuItem.toggleAttribute("checked", allFloating);
       floatThisMenuItem.toggleAttribute(
         "checked",
@@ -538,7 +454,10 @@
         !allFloating && floatingItems.size === 0
       );
       const isSite = Boolean(contextSiteId);
+      const isPanel = contextItemKey.startsWith("panel:");
       siteModeMenu.hidden = !isSite;
+      panelSeparator.hidden = !isPanel;
+      hidePanelMenuItem.hidden = !isPanel;
       if (isSite) {
         const isMobile = mobileItems.has(contextItemKey);
         desktopModeMenuItem.toggleAttribute("checked", !isMobile);
@@ -548,7 +467,7 @@
         "checked",
         Boolean(
           contextItemKey
-          && Object.prototype.hasOwnProperty.call(parseSeparateWidths(), contextItemKey)
+          && Object.prototype.hasOwnProperty.call(storage.getSeparateWidths(), contextItemKey)
         )
       );
     };
@@ -560,6 +479,8 @@
       contextSiteId = site?.id || "";
       homeMenuItem.hidden = !site;
       navigationSeparator.hidden = !site;
+      panelSeparator.hidden = Boolean(site);
+      hidePanelMenuItem.hidden = Boolean(site);
       removeSeparator.hidden = !site;
       removeMenuItem.hidden = !site;
       if (site) removeMenuItem.setAttribute("label", `Remove ${site.title}`);
@@ -607,30 +528,10 @@
       }
     };
 
-    const setFormOpen = open => {
-      if (open) {
-        formOpenedFromRail = !siteOpen;
-        setSiteOpen(true);
-      }
-      addForm.hidden = !open;
-      addButton.setAttribute("aria-expanded", String(open));
-      errorMessage.textContent = "";
-      if (open) requestAnimationFrame(() => urlInput.focus());
-      else {
-        urlInput.value = "";
-        addButton.focus();
-        if (formOpenedFromRail) {
-          formOpenedFromRail = false;
-          setSiteOpen(false);
-        }
-      }
-    };
-
     const showEmptyState = () => {
       activeSiteId = "";
       activePanelId = "";
-      if (Services.prefs.prefHasUserValue(ACTIVE_SITE_PREF)) Services.prefs.clearUserPref(ACTIVE_SITE_PREF);
-      if (Services.prefs.prefHasUserValue(ACTIVE_PANEL_PREF)) Services.prefs.clearUserPref(ACTIVE_PANEL_PREF);
+      storage.clearActiveItem();
       setSiteOpen(true);
       hideBrowsers();
       emptyState.hidden = false;
@@ -646,8 +547,7 @@
 
       activePanelId = panel.id;
       activeSiteId = "";
-      Services.prefs.setStringPref(ACTIVE_PANEL_PREF, panel.id);
-      if (Services.prefs.prefHasUserValue(ACTIVE_SITE_PREF)) Services.prefs.clearUserPref(ACTIVE_SITE_PREF);
+      storage.setActivePanelId(panel.id);
       setSiteOpen(true);
       hideBrowsers();
       emptyState.hidden = true;
@@ -658,14 +558,13 @@
     const loadSite = site => {
       if (siteOpen && activeSiteId === site.id) {
         setSiteOpen(false);
-        renderSites();
+        renderItems();
         return;
       }
 
       activeSiteId = site.id;
       activePanelId = "";
-      Services.prefs.setStringPref(ACTIVE_SITE_PREF, site.id);
-      if (Services.prefs.prefHasUserValue(ACTIVE_PANEL_PREF)) Services.prefs.clearUserPref(ACTIVE_PANEL_PREF);
+      storage.setActiveSiteId(site.id);
       setSiteOpen(true);
       hideBrowsers();
       emptyState.hidden = true;
@@ -687,33 +586,38 @@
       siteBrowsers.get(id)?.remove();
       siteBrowsers.delete(id);
       sites.splice(removedIndex, 1);
-      saveSites(sites);
-      if (floatingItems.delete(floatingKey)) saveFloatingItems(floatingItems);
-      const separateWidths = parseSeparateWidths();
+      storage.saveSites(sites);
+      itemOrder = itemOrder.filter(itemKey => itemKey !== `site:${id}`);
+      storage.saveItemOrder(itemOrder);
+      if (floatingItems.delete(floatingKey)) storage.saveFloatingItems(floatingItems);
+      const separateWidths = storage.getSeparateWidths();
       if (Object.prototype.hasOwnProperty.call(separateWidths, floatingKey)) {
         delete separateWidths[floatingKey];
-        saveSeparateWidths(separateWidths);
+        storage.saveSeparateWidths(separateWidths);
       }
-      if (mobileItems.delete(mobileKey)) saveMobileItems(mobileItems);
+      if (mobileItems.delete(mobileKey)) storage.saveMobileItems(mobileItems);
       if (wasActive) {
         const replacement = sites[removedIndex] || sites[removedIndex - 1];
         replacement ? loadSite(replacement) : showEmptyState();
       }
-      renderSites();
+      renderItems();
     };
 
-    function renderSites() {
-      siteList.replaceChildren();
+    function renderItems() {
+      const itemElements = new Map(panelItemElements);
+
       for (const site of sites) {
         const item = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
-        item.className = "site-item";
+        item.className = "rail-item site-item";
+        item.dataset.itemKey = `site:${site.id}`;
         item.setAttribute("role", "listitem");
+        item.setAttribute("draggable", "true");
 
         const button = document.createElementNS("http://www.w3.org/1999/xhtml", "button");
         button.className = "site-button";
         button.type = "button";
         button.title = site.title;
-        button.setAttribute("aria-label", `Открыть ${site.title}`);
+        button.setAttribute("aria-label", `Open ${site.title}`);
         if (siteOpen && site.id === activeSiteId) button.setAttribute("aria-current", "page");
 
         const icon = document.createElementNS("http://www.w3.org/1999/xhtml", "img");
@@ -734,15 +638,65 @@
           site
         ));
         item.append(button);
-        siteList.append(item);
+        itemElements.set(`site:${site.id}`, item);
+        addDragHandlers(item);
+      }
+
+      itemList.replaceChildren();
+      for (const itemKey of getOrderedItemKeys()) {
+        const item = itemElements.get(itemKey);
+        if (item) itemList.append(item);
       }
     }
 
-    addButton.setAttribute("aria-expanded", "false");
-    addButton.setAttribute("aria-controls", "add-site-form");
-    addButton.addEventListener("click", () => setFormOpen(addForm.hidden));
+    const addSiteFromURL = rawValue => {
+      const url = normalizeURL(rawValue);
+      const existing = sites.find(site => site.url === url.href);
+      if (existing) {
+        if (!(siteOpen && activeSiteId === existing.id)) loadSite(existing);
+        return existing;
+      }
+
+      const site = { id: crypto.randomUUID(), url: url.href, title: titleFromURL(url) };
+      sites.push(site);
+      storage.saveSites(sites);
+      loadSite(site);
+      return site;
+    };
+
+    const addSiteFromNativeURL = rawValue => {
+      try {
+        const site = addSiteFromURL(rawValue);
+        newTabButton?.focus();
+        return site.url;
+      } catch (error) {
+        console.debug("[Zen Right Side Panel] Could not add native new-tab destination", error);
+        return "";
+      }
+    };
+    window.ZenRightSidePanelAddSiteFromURL = addSiteFromNativeURL;
+    window.addEventListener("unload", () => {
+      if (window.ZenRightSidePanelAddSiteFromURL === addSiteFromNativeURL) {
+        delete window.ZenRightSidePanelAddSiteFromURL;
+      }
+    }, { once: true });
+
+    addSiteCommand?.addEventListener("command", openPanelSitePicker);
+    newTabButton.addEventListener("contextmenu", openPanelManagementMenu);
+    siteRail.addEventListener("contextmenu", openPanelManagementMenu);
+    addPanelSiteMenuItem.addEventListener("command", openPanelSitePicker);
+    for (const panel of PANEL_TABS) {
+      panelVisibilityMenuItems.get(panel.id)?.addEventListener("command", () => {
+        setPanelVisibility(panel.id, !visiblePanels.has(panel.id));
+      });
+    }
     homeMenuItem.addEventListener("command", goHomeContextItem);
     reloadMenuItem.addEventListener("command", reloadContextItem);
+    hidePanelMenuItem.addEventListener("command", () => {
+      if (contextItemKey.startsWith("panel:")) {
+        setPanelVisibility(contextItemKey.slice("panel:".length), false);
+      }
+    });
     for (const panel of PANEL_TABS) {
       const button = panelTabButtons.get(panel.id);
       button.addEventListener("click", () => loadPanel(panel));
@@ -751,62 +705,100 @@
         `panel:${panel.id}`
       ));
     }
-    cancelButton.addEventListener("click", () => setFormOpen(false));
+    for (const item of panelItemElements.values()) addDragHandlers(item);
+    itemList.addEventListener("dragover", event => {
+      if (!draggedItem || !itemList.contains(event.target)) return;
+
+      let target = event.target?.closest?.("[data-item-key]");
+      let insertBefore = false;
+      if (!target || !itemList.contains(target)) {
+        const candidates = [...itemList.children].filter(item => item !== draggedItem);
+        if (!candidates.length) return;
+        const first = candidates[0];
+        const firstRect = first.getBoundingClientRect();
+        if (event.clientY < firstRect.top + firstRect.height / 2) {
+          target = first;
+          insertBefore = true;
+        } else {
+          target = candidates.at(-1);
+        }
+      } else {
+        if (target === draggedItem) {
+          clearDropIndicator();
+          return;
+        }
+        const rect = target.getBoundingClientRect();
+        insertBefore = event.clientY < rect.top + rect.height / 2;
+      }
+
+      event.preventDefault();
+      dropTarget = target;
+      dropBefore = insertBefore;
+      updateDropIndicator(target, insertBefore);
+    });
+    itemList.addEventListener("drop", event => {
+      if (!draggedItem || !dropTarget || !itemList.contains(event.target)) return;
+      event.preventDefault();
+      const reference = dropBefore ? dropTarget : dropTarget.nextElementSibling;
+      if (reference !== draggedItem) itemList.insertBefore(draggedItem, reference);
+      clearDropIndicator();
+      saveRenderedItemOrder();
+    });
     separateWidthMenuItem.addEventListener("command", () => {
       if (!contextItemKey) return;
-      const widths = parseSeparateWidths();
+      const widths = storage.getSeparateWidths();
       if (Object.prototype.hasOwnProperty.call(widths, contextItemKey)) {
         delete widths[contextItemKey];
       } else {
         widths[contextItemKey] = getPanelWidthForSeparateMode();
       }
-      saveSeparateWidths(widths);
+      storage.saveSeparateWidths(widths);
       syncFloatMenuItems();
       syncPanelWidthState();
     });
     desktopModeMenuItem.addEventListener("command", () => {
       if (!contextSiteId) return;
       mobileItems.delete(contextItemKey);
-      saveMobileItems(mobileItems);
+      storage.saveMobileItems(mobileItems);
       applySiteMode(siteBrowsers.get(contextSiteId), false, true);
       syncFloatMenuItems();
     });
     mobileModeMenuItem.addEventListener("command", () => {
       if (!contextSiteId) return;
       mobileItems.add(contextItemKey);
-      saveMobileItems(mobileItems);
+      storage.saveMobileItems(mobileItems);
       applySiteMode(siteBrowsers.get(contextSiteId), true, true);
       syncFloatMenuItems();
     });
     floatThisMenuItem.addEventListener("command", () => {
       if (!contextItemKey) return;
-      const allFloating = Services.prefs.getBoolPref(FLOAT_PREF, false);
+      const allFloating = storage.getAllFloating();
       if (allFloating) {
-        Services.prefs.setBoolPref(FLOAT_PREF, false);
+        storage.setAllFloating(false);
         floatingItems.add(contextItemKey);
       } else if (floatingItems.has(contextItemKey)) {
         floatingItems.delete(contextItemKey);
       } else {
         floatingItems.add(contextItemKey);
       }
-      saveFloatingItems(floatingItems);
+      storage.saveFloatingItems(floatingItems);
       syncFloatMenuItems();
       syncActiveFloatMode();
     });
     floatAllMenuItem.addEventListener("command", () => {
-      const enabled = !Services.prefs.getBoolPref(FLOAT_PREF, false);
-      Services.prefs.setBoolPref(FLOAT_PREF, enabled);
+      const enabled = !storage.getAllFloating();
+      storage.setAllFloating(enabled);
       if (enabled && floatingItems.size) {
         floatingItems.clear();
-        saveFloatingItems(floatingItems);
+        storage.saveFloatingItems(floatingItems);
       }
       syncFloatMenuItems();
       syncActiveFloatMode();
     });
     floatResetMenuItem.addEventListener("command", () => {
-      Services.prefs.setBoolPref(FLOAT_PREF, false);
+      storage.setAllFloating(false);
       floatingItems.clear();
-      saveFloatingItems(floatingItems);
+      storage.saveFloatingItems(floatingItems);
       syncFloatMenuItems();
       syncActiveFloatMode();
     });
@@ -814,32 +806,6 @@
       if (contextSiteId) removeSite(contextSiteId);
       contextSiteId = "";
     });
-    addForm.addEventListener("submit", event => {
-      event.preventDefault();
-      try {
-        const url = normalizeURL(urlInput.value);
-        const existing = sites.find(site => site.url === url.href);
-        if (existing) { setFormOpen(false); loadSite(existing); return; }
-        const site = { id: crypto.randomUUID(), url: url.href, title: titleFromURL(url) };
-        sites.push(site);
-        saveSites(sites);
-        setFormOpen(false);
-        loadSite(site);
-      } catch (error) {
-        errorMessage.textContent = error.message;
-        urlInput.setAttribute("aria-invalid", "true");
-        urlInput.focus();
-      }
-    });
-
-    urlInput.addEventListener("input", () => {
-      errorMessage.textContent = "";
-      urlInput.removeAttribute("aria-invalid");
-    });
-    window.addEventListener("keydown", event => {
-      if (event.key === "Escape" && !addForm.hidden) { event.preventDefault(); setFormOpen(false); }
-    });
-
     renderActiveState();
     setSiteOpen(false);
   }, { once: true });

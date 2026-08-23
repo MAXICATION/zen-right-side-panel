@@ -1,27 +1,64 @@
 (() => {
-  const LEGACY_COMMAND_ID = "avoWebPanelTestSidebar";
-  const PANEL_BOX_ID = "avo-web-panel-box";
-  const PANEL_BROWSER_ID = "avo-web-panel-browser";
-  const PANEL_URL = "chrome://sine/content/avo-web-panel-test/web-panel.xhtml";
-  const FLOAT_PREF = "mod.avo-web-panel-test.float";
-  const SEPARATE_WIDTHS_PREF = "mod.avo-web-panel-test.separate-widths";
-  const PANEL_STATE_EVENT = "AvoWebPanelStateChange";
-  const FLOAT_STATE_EVENT = "AvoWebPanelFloatChange";
-  const EXPANDED_WIDTH_PREF = "mod.avo-web-panel-test.expanded-width";
+  // Compatibility cleanup for the pre-public-release sidebar implementation.
+  const OLD_SIDEBAR_COMMAND_ID = "avoWebPanelTestSidebar";
+  const PANEL_BOX_ID = "zen-right-side-panel-box";
+  const PANEL_BROWSER_ID = "zen-right-side-panel-browser";
+  const PANEL_URL = "chrome://sine/content/zen-right-side-panel/web-panel.xhtml";
+  const FLOAT_PREF = "mod.zen-right-side-panel.float";
+  const SEPARATE_WIDTHS_PREF = "mod.zen-right-side-panel.separate-widths";
+  const PANEL_STATE_EVENT = "ZenRightSidePanelStateChange";
+  const FLOAT_STATE_EVENT = "ZenRightSidePanelFloatChange";
+  const OPEN_NATIVE_NEW_TAB_PROP = "ZenRightSidePanelOpenNativeNewTab";
+  const ADD_SITE_FROM_NATIVE_URL_PROP = "ZenRightSidePanelAddSiteFromURL";
+  const EXPANDED_WIDTH_PREF = "mod.zen-right-side-panel.expanded-width";
+  // Keep the old prefix only long enough to migrate existing local installs.
+  const LEGACY_PREF_PREFIX = "mod.avo-web-panel-test";
+  const PREF_MIGRATIONS = [
+    ["active-site", "string"],
+    ["active-panel", "string"],
+    ["expanded-width", "int"],
+    ["float", "bool"],
+    ["floating-items", "string"],
+    ["item-order", "string"],
+    ["mobile-items", "string"],
+    ["separate-widths", "string"],
+    ["sites", "string"],
+  ];
   const MIN_EXPANDED_WIDTH = 320;
-  const MAX_EXPANDED_WIDTH = 720;
+  const MAX_EXPANDED_VIEWPORT_RATIO = 2 / 3;
   const DEFAULT_EXPANDED_WIDTH = 360;
   const DEFAULT_RAIL_WIDTH = 60;
 
   let activeWidthKey = "";
   let activeWidthIsSeparate = false;
 
-  if (
-    location.href !== "chrome://browser/content/browser.xhtml"
-    || document.getElementById(PANEL_BOX_ID)
-  ) {
-    return;
+  if (location.href !== "chrome://browser/content/browser.xhtml") return;
+
+  for (const [suffix, type] of PREF_MIGRATIONS) {
+    const oldPref = `${LEGACY_PREF_PREFIX}.${suffix}`;
+    const newPref = `mod.zen-right-side-panel.${suffix}`;
+    if (
+      !Services.prefs.prefHasUserValue(oldPref)
+      || Services.prefs.prefHasUserValue(newPref)
+    ) {
+      continue;
+    }
+
+    try {
+      if (type === "bool") {
+        Services.prefs.setBoolPref(newPref, Services.prefs.getBoolPref(oldPref));
+      } else if (type === "int") {
+        Services.prefs.setIntPref(newPref, Services.prefs.getIntPref(oldPref));
+      } else {
+        Services.prefs.setStringPref(newPref, Services.prefs.getStringPref(oldPref));
+      }
+      Services.prefs.clearUserPref(oldPref);
+    } catch (error) {
+      console.warn("[Zen Right Side Panel] Failed to migrate preferences", error);
+    }
   }
+
+  if (document.getElementById(PANEL_BOX_ID)) return;
 
   const tabbox = document.getElementById("tabbrowser-tabbox");
   const tabpanels = document.getElementById("tabbrowser-tabpanels");
@@ -29,9 +66,9 @@
 
   // Clean up a restored instance of the old SidebarController-based panel.
   const controller = window.SidebarController;
-  if (controller?.currentID === LEGACY_COMMAND_ID) controller.hide();
-  controller?.sidebars.delete(LEGACY_COMMAND_ID);
-  controller?.toolsAndExtensions.delete(LEGACY_COMMAND_ID);
+  if (controller?.currentID === OLD_SIDEBAR_COMMAND_ID) controller.hide();
+  controller?.sidebars.delete(OLD_SIDEBAR_COMMAND_ID);
+  controller?.toolsAndExtensions.delete(OLD_SIDEBAR_COMMAND_ID);
   document.getElementById("menu_avoWebPanelTestSidebar")?.remove();
   document.getElementById("menu_avoWebPanelTestSidebar-switcher")?.remove();
 
@@ -50,16 +87,95 @@
   panelBrowser.setAttribute("src", PANEL_URL);
   panelBox.appendChild(panelBrowser);
 
+  let activeNativeNewTabBridge = null;
+
+  const stopNativeNewTabBridge = () => {
+    const bridge = activeNativeNewTabBridge;
+    if (!bridge) return;
+    activeNativeNewTabBridge = null;
+    if (bridge.urlbar._loadURL === bridge.interceptLoadURL) {
+      bridge.urlbar._loadURL = bridge.originalLoadURL;
+    }
+    window.removeEventListener("ZenURLBarClosed", bridge.onURLBarClosed);
+  };
+
+  const addNativeURLToPanel = rawURL => {
+    const addSite = panelBrowser.contentWindow?.[ADD_SITE_FROM_NATIVE_URL_PROP];
+    if (typeof addSite !== "function") return false;
+    try {
+      return Boolean(addSite(String(rawURL)));
+    } catch (error) {
+      console.error("[Zen Right Side Panel] Failed to route native new-tab URL", error);
+      return false;
+    }
+  };
+
+  const openNativeNewTabForPanel = () => {
+    const urlbar = window.gURLBar;
+    const zenUIManager = window.gZenUIManager;
+    if (
+      !urlbar
+      || typeof urlbar._loadURL !== "function"
+      || typeof zenUIManager?.handleNewTab !== "function"
+    ) {
+      return false;
+    }
+
+    // A native new-tab popup may belong to a normal browser action. Never
+    // attach the panel route to an already-running native session.
+    if (urlbar.hasAttribute("zen-newtab")) return false;
+    stopNativeNewTabBridge();
+
+    const originalLoadURL = urlbar._loadURL;
+    const onURLBarClosed = () => stopNativeNewTabBridge();
+    const interceptLoadURL = function(...args) {
+      const bridge = activeNativeNewTabBridge;
+      if (bridge?.interceptLoadURL !== interceptLoadURL) {
+        return originalLoadURL.apply(this, args);
+      }
+
+      const rawURL = args[0];
+      if (!addNativeURLToPanel(rawURL)) {
+        stopNativeNewTabBridge();
+        return originalLoadURL.apply(this, args);
+      }
+
+      // UrlbarInput normally calls this before _loadURL. Calling the handler
+      // here as well covers direct Enter/heuristic navigation and keeps the
+      // native popup cleanup scoped to this panel invocation.
+      const closeHandler = urlbar._zenHandleUrlbarClose;
+      if (typeof closeHandler === "function") closeHandler(true, true);
+      else zenUIManager.handleUrlbarClose(true, true);
+      stopNativeNewTabBridge();
+      return undefined;
+    };
+
+    activeNativeNewTabBridge = {
+      interceptLoadURL,
+      onURLBarClosed,
+      originalLoadURL,
+      urlbar,
+    };
+    urlbar._loadURL = interceptLoadURL;
+    window.addEventListener("ZenURLBarClosed", onURLBarClosed);
+
+    const handled = zenUIManager.handleNewTab(false, false, "tab", true);
+    if (!handled) stopNativeNewTabBridge();
+    return Boolean(handled);
+  };
+
+  window[OPEN_NATIVE_NEW_TAB_PROP] = openNativeNewTabForPanel;
+
   const resizeHandle = document.createXULElement("box");
-  resizeHandle.id = "avo-web-panel-resize-handle";
+  resizeHandle.id = "zen-right-side-panel-resize-handle";
   resizeHandle.setAttribute("role", "separator");
   resizeHandle.setAttribute("aria-orientation", "vertical");
-  resizeHandle.setAttribute("aria-label", "Изменить ширину панели");
+  resizeHandle.setAttribute("aria-label", "Resize panel");
   panelBox.appendChild(resizeHandle);
   tabbox.insertBefore(panelBox, tabpanels.nextSibling);
 
   const railReserve = document.createXULElement("vbox");
-  railReserve.id = "avo-web-panel-rail-reserve";
+  railReserve.id = "zen-right-side-panel-rail-reserve";
   railReserve.setAttribute("class", "chromeclass-extrachrome chrome-block");
   railReserve.hidden = true;
   tabbox.insertBefore(railReserve, panelBox);
@@ -83,9 +199,9 @@
       order: 100 !important;
       -moz-box-ordinal-group: 100 !important;
       box-sizing: border-box !important;
-      width: var(--avo-web-panel-rail-width, ${DEFAULT_RAIL_WIDTH}px) !important;
-      min-width: var(--avo-web-panel-rail-width, ${DEFAULT_RAIL_WIDTH}px) !important;
-      max-width: var(--avo-web-panel-rail-width, ${DEFAULT_RAIL_WIDTH}px) !important;
+      width: var(--zen-right-side-panel-rail-width, ${DEFAULT_RAIL_WIDTH}px) !important;
+      min-width: var(--zen-right-side-panel-rail-width, ${DEFAULT_RAIL_WIDTH}px) !important;
+      max-width: var(--zen-right-side-panel-rail-width, ${DEFAULT_RAIL_WIDTH}px) !important;
       margin: 0 !important;
       margin-inline-start: calc(-1 * var(--zen-element-separation, 0px)) !important;
       padding: 0 !important;
@@ -97,17 +213,17 @@
       box-shadow: none !important;
     }
 
-    #${PANEL_BOX_ID}[avo-web-panel-expanded] {
-      width: min(75vw, var(--avo-web-panel-expanded-width, ${DEFAULT_EXPANDED_WIDTH}px)) !important;
-      min-width: min(75vw, var(--avo-web-panel-expanded-width, ${DEFAULT_EXPANDED_WIDTH}px)) !important;
-      max-width: min(75vw, var(--avo-web-panel-expanded-width, ${DEFAULT_EXPANDED_WIDTH}px)) !important;
+    #${PANEL_BOX_ID}[zen-right-side-panel-expanded] {
+      width: max(${MIN_EXPANDED_WIDTH}px, min(${MAX_EXPANDED_VIEWPORT_RATIO * 100}vw, var(--zen-right-side-panel-expanded-width, ${DEFAULT_EXPANDED_WIDTH}px))) !important;
+      min-width: max(${MIN_EXPANDED_WIDTH}px, min(${MAX_EXPANDED_VIEWPORT_RATIO * 100}vw, var(--zen-right-side-panel-expanded-width, ${DEFAULT_EXPANDED_WIDTH}px))) !important;
+      max-width: max(${MIN_EXPANDED_WIDTH}px, min(${MAX_EXPANDED_VIEWPORT_RATIO * 100}vw, var(--zen-right-side-panel-expanded-width, ${DEFAULT_EXPANDED_WIDTH}px))) !important;
     }
 
-    #${PANEL_BOX_ID}[avo-web-panel-expanded]:not([avo-web-panel-floating]) {
+    #${PANEL_BOX_ID}[zen-right-side-panel-expanded]:not([zen-right-side-panel-floating]) {
       margin-inline-start: 0 !important;
     }
 
-    #${PANEL_BOX_ID}[avo-web-panel-floating] {
+    #${PANEL_BOX_ID}[zen-right-side-panel-floating] {
       position: absolute !important;
       inset-block: 0 !important;
       inset-inline-end: 0 !important;
@@ -117,7 +233,12 @@
       box-shadow: 0 8px 28px rgb(0 0 0 / 35%) !important;
     }
 
-    #avo-web-panel-rail-reserve {
+    :root[inDOMFullscreen="true"] #${PANEL_BOX_ID},
+    :root[inDOMFullscreen="true"] #zen-right-side-panel-rail-reserve {
+      display: none !important;
+    }
+
+    #zen-right-side-panel-rail-reserve {
       position: relative !important;
       order: 100 !important;
       -moz-box-ordinal-group: 100 !important;
@@ -133,7 +254,7 @@
       background: transparent !important;
     }
 
-    #avo-web-panel-resize-handle {
+    #zen-right-side-panel-resize-handle {
       display: none !important;
       position: absolute !important;
       inset-block: 0 !important;
@@ -145,22 +266,17 @@
       background: transparent !important;
     }
 
-    #${PANEL_BOX_ID}[avo-web-panel-expanded] > #avo-web-panel-resize-handle {
+    #${PANEL_BOX_ID}[zen-right-side-panel-expanded] > #zen-right-side-panel-resize-handle {
       display: block !important;
     }
 
-    #${PANEL_BOX_ID}[avo-web-panel-expanded] > #avo-web-panel-resize-handle:hover,
-    #${PANEL_BOX_ID}[avo-web-panel-resizing] > #avo-web-panel-resize-handle {
-      background: color-mix(in srgb, AccentColor 42%, transparent) !important;
-    }
-
-    :root[avo-web-panel-resizing],
-    :root[avo-web-panel-resizing] * {
+    :root[zen-right-side-panel-resizing],
+    :root[zen-right-side-panel-resizing] * {
       cursor: ew-resize !important;
       user-select: none !important;
     }
 
-    :root[avo-web-panel-resizing] #${PANEL_BROWSER_ID} {
+    :root[zen-right-side-panel-resizing] #${PANEL_BROWSER_ID} {
       pointer-events: none !important;
     }
 
@@ -186,7 +302,7 @@
       DEFAULT_EXPANDED_WIDTH
     );
     return savedWidth >= MIN_EXPANDED_WIDTH
-      ? Math.min(savedWidth, MAX_EXPANDED_WIDTH)
+      ? Math.min(savedWidth, getMaxExpandedWidth())
       : DEFAULT_EXPANDED_WIDTH;
   };
 
@@ -211,7 +327,7 @@
 
   const getMaxExpandedWidth = () => Math.max(
     MIN_EXPANDED_WIDTH,
-    Math.min(MAX_EXPANDED_WIDTH, Math.floor(window.innerWidth * 0.75))
+    Math.floor(window.innerWidth * MAX_EXPANDED_VIEWPORT_RATIO)
   );
 
   const setExpandedWidth = (width, save = false) => {
@@ -219,7 +335,7 @@
       MIN_EXPANDED_WIDTH,
       Math.min(Math.round(width), getMaxExpandedWidth())
     );
-    panelBox.style.setProperty("--avo-web-panel-expanded-width", `${nextWidth}px`);
+    panelBox.style.setProperty("--zen-right-side-panel-expanded-width", `${nextWidth}px`);
     resizeHandle.setAttribute("aria-valuenow", String(nextWidth));
     resizeHandle.setAttribute("aria-valuemin", String(MIN_EXPANDED_WIDTH));
     resizeHandle.setAttribute("aria-valuemax", String(getMaxExpandedWidth()));
@@ -229,15 +345,15 @@
   let stopResizing = null;
 
   const startResizing = event => {
-    if (event.button !== 0 || !panelBox.hasAttribute("avo-web-panel-expanded")) return;
+    if (event.button !== 0 || !panelBox.hasAttribute("zen-right-side-panel-expanded")) return;
     event.preventDefault();
 
     const startX = event.screenX;
     const startWidth = panelBox.getBoundingClientRect().width;
     const isRTL = getComputedStyle(panelBox).direction === "rtl";
 
-    panelBox.setAttribute("avo-web-panel-resizing", "true");
-    document.documentElement.setAttribute("avo-web-panel-resizing", "true");
+    panelBox.setAttribute("zen-right-side-panel-resizing", "true");
+    document.documentElement.setAttribute("zen-right-side-panel-resizing", "true");
 
     const onMouseMove = moveEvent => {
       const delta = isRTL
@@ -248,8 +364,8 @@
 
     const onMouseUp = () => {
       const width = panelBox.getBoundingClientRect().width;
-      panelBox.removeAttribute("avo-web-panel-resizing");
-      document.documentElement.removeAttribute("avo-web-panel-resizing");
+      panelBox.removeAttribute("zen-right-side-panel-resizing");
+      document.documentElement.removeAttribute("zen-right-side-panel-resizing");
       window.removeEventListener("mousemove", onMouseMove, true);
       window.removeEventListener("mouseup", onMouseUp, true);
       window.removeEventListener("blur", onMouseUp, true);
@@ -266,21 +382,21 @@
   resizeHandle.addEventListener("mousedown", startResizing);
 
   const setRailOnly = railOnly => {
-    panelBox.toggleAttribute("avo-web-panel-expanded", !railOnly);
+    panelBox.toggleAttribute("zen-right-side-panel-expanded", !railOnly);
     if (railOnly) {
       panelBox.style.setProperty(
-        "--avo-web-panel-rail-width",
+        "--zen-right-side-panel-rail-width",
         `${DEFAULT_RAIL_WIDTH}px`
       );
-      panelBox.style.removeProperty("--avo-web-panel-expanded-width");
+      panelBox.style.removeProperty("--zen-right-side-panel-expanded-width");
     } else {
-      panelBox.style.removeProperty("--avo-web-panel-rail-width");
+      panelBox.style.removeProperty("--zen-right-side-panel-rail-width");
       setExpandedWidth(getExpandedWidth());
     }
   };
 
   const applyFloatMode = (enabled = Services.prefs.getBoolPref(FLOAT_PREF, false)) => {
-    panelBox.toggleAttribute("avo-web-panel-floating", enabled);
+    panelBox.toggleAttribute("zen-right-side-panel-floating", enabled);
     railReserve.hidden = !enabled;
   };
 
@@ -305,6 +421,10 @@
   applyFloatMode();
 
   addUnloadListener(() => {
+    stopNativeNewTabBridge();
+    if (window[OPEN_NATIVE_NEW_TAB_PROP] === openNativeNewTabForPanel) {
+      delete window[OPEN_NATIVE_NEW_TAB_PROP];
+    }
     stopResizing?.();
     resizeHandle.removeEventListener("mousedown", startResizing);
     window.removeEventListener(PANEL_STATE_EVENT, onPanelStateChange);
